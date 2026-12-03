@@ -45,18 +45,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send failure email
-        uses: dawidd6/action-send-mail@v3
-        with:
-          server_address: ${{ secrets.SMTP_SERVER }}
-          server_port: ${{ secrets.SMTP_PORT }}
-          secure: true
-          username: ${{ secrets.SMTP_USERNAME }}
-          password: ${{ secrets.SMTP_PASSWORD }}
-          from: AIForTesters CI <${{ secrets.MAIL_FROM }}>
-          to: ${{ secrets.NOTIFY_EMAIL }}
-          subject: "${{ inputs.send_test_email && '[TEST]' || '[FAILED]' }} Codespace build regression - ${{ github.repository }}"
-          body: |
-            ${{ inputs.send_test_email && 'This is a test email. The SMTP settings work; the build was not run.' || format('The daily Codespace (dev container) build for {0} failed.', github.repository) }}
+        env:
+          SMTP_SERVER: ${{ secrets.SMTP_SERVER }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          IS_TEST: ${{ inputs.send_test_email }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          python - <<'PY'
+          import os
+          import smtplib
+          from email.message import EmailMessage
 
-            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-            Commit: ${{ github.sha }}
+          env = os.environ
+          is_test = env["IS_TEST"] == "true"
+
+          msg = EmailMessage()
+          msg["From"] = f"AIForTesters CI <{env['MAIL_FROM']}>"
+          msg["To"] = env["NOTIFY_EMAIL"]
+          msg["Subject"] = (
+              f"{'[TEST]' if is_test else '[FAILED]'} "
+              f"Codespace build regression - {env['REPO']}"
+          )
+          summary = (
+              "This is a test email. The SMTP settings work; the build was not run."
+              if is_test
+              else f"The daily Codespace (dev container) build for {env['REPO']} failed."
+          )
+          msg.set_content(f"{summary}\n\nRun: {env['RUN_URL']}\nCommit: {env['COMMIT']}\n")
+
+          with smtplib.SMTP_SSL(env["SMTP_SERVER"], int(env["SMTP_PORT"]), timeout=30) as smtp:
+              smtp.login(env["SMTP_USERNAME"], env["SMTP_PASSWORD"])
+              smtp.send_message(msg)
+          print("Email sent")
+          PY
