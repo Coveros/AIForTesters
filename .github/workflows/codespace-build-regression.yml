@@ -1,0 +1,62 @@
+name: Codespace Build Regression
+
+on:
+  schedule:
+    - cron: "0 11 * * *" # daily at 11:00 UTC
+  workflow_dispatch:
+    inputs:
+      send_test_email:
+        description: "Skip the build and only send a test email to verify the SMTP settings"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-devcontainer:
+    name: Build dev container
+    if: ${{ !inputs.send_test_email }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Builds the image from .devcontainer/Dockerfile, starts the container,
+      # runs postCreateCommand, then runs the smoke checks below.
+      - name: Build and start dev container
+        uses: devcontainers/ci@v0.3
+        with:
+          push: never
+          runCmd: |
+            set -e
+            python --version
+            python -c "import flask, sklearn, seleniumbase"
+            chromium --version
+            chromedriver --version
+            Rscript --version
+            test -d modificare
+
+  notify-failure:
+    name: Email on failure
+    needs: build-devcontainer
+    if: ${{ always() && (needs.build-devcontainer.result == 'failure' || inputs.send_test_email) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send failure email
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.SMTP_SERVER }}
+          server_port: ${{ secrets.SMTP_PORT }}
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          from: AIForTesters CI <${{ secrets.MAIL_FROM }}>
+          to: ${{ secrets.NOTIFY_EMAIL }}
+          subject: "${{ inputs.send_test_email && '[TEST]' || '[FAILED]' }} Codespace build regression - ${{ github.repository }}"
+          body: |
+            ${{ inputs.send_test_email && 'This is a test email. The SMTP settings work; the build was not run.' || format('The daily Codespace (dev container) build for {0} failed.', github.repository) }}
+
+            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            Commit: ${{ github.sha }}
