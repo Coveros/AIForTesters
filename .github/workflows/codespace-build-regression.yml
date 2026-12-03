@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # Builds the image from .devcontainer/Dockerfile, starts the container,
       # runs postCreateCommand, then runs the smoke checks below.
